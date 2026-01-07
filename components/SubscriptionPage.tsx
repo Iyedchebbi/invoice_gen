@@ -1,74 +1,83 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Card } from './ui/Card';
 import { Button } from './ui/Button';
-import { Check, ShieldCheck, Zap, Star, Loader2 } from 'lucide-react';
+import { Check, ShieldCheck, Star, Loader2, ArrowRight, ExternalLink } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { db } from '../services/firebase';
 import { doc, setDoc } from 'firebase/firestore';
 
-// Add type definition for Stripe to fix TS errors
-declare global {
-  interface Window {
-    Stripe?: (key: string) => any;
-  }
-}
-
-// In a real app, this would be handled by a backend creating a PaymentIntent
-const STRIPE_KEY = 'pk_test_51SFw0NHKU6bhthMRZrC9wmCC2T9zzuyZSb73HeTORq7103Gw0FbcOzsgiHPcv4golcvK190PwjoRGk35pJrrQlSK0093plqJAh';
+// ------------------------------------------------------------------
+// CONFIGURATION
+// ------------------------------------------------------------------
+// 1. Go to https://dashboard.stripe.com/payment-links
+// 2. Create a new payment link for your product
+// 3. Paste the URL below (e.g., https://buy.stripe.com/test_...)
+// 4. IMPORTANT: In Stripe "After payment" settings, set redirect to: 
+//    https://your-app-url.web.app/?success=true
+// ------------------------------------------------------------------
+const STRIPE_PAYMENT_LINK = "https://buy.stripe.com/test_dRmaEX47x3f87ny40C6sw01";
 
 export const SubscriptionPage: React.FC = () => {
   const { currentUser, checkSubscription, signOut } = useAuth();
-  const [processing, setProcessing] = useState(false);
-  const [stripeLoaded, setStripeLoaded] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [activating, setActivating] = useState(false);
 
   useEffect(() => {
-    // Just to ensure the Stripe script is available as requested
-    if (window.Stripe) {
-      try {
-        window.Stripe(STRIPE_KEY);
-        setStripeLoaded(true);
-      } catch (e) {
-        console.error("Stripe init error", e);
+    // Check for success flag from Stripe Redirect
+    const checkPaymentSuccess = async () => {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('success') === 'true' && currentUser) {
+        setActivating(true);
+        try {
+          // 1. Update Firestore
+          await setDoc(doc(db, 'users', currentUser.uid), {
+            email: currentUser.email,
+            isSubscribed: true,
+            subscriptionDate: new Date().toISOString(),
+            paymentProvider: 'stripe_payment_link',
+            status: 'active'
+          }, { merge: true });
+
+          // 2. Refresh Context
+          await checkSubscription();
+          
+          // 3. Clean URL (remove ?success=true)
+          window.history.replaceState({}, '', window.location.pathname);
+          
+        } catch (error) {
+          console.error("Activation error:", error);
+          alert("Error activating subscription. Please contact support.");
+          setActivating(false);
+        }
       }
-    }
-  }, []);
+    };
 
-  const handleSubscribe = async () => {
-    if (!currentUser) return;
-    setProcessing(true);
+    checkPaymentSuccess();
+  }, [currentUser, checkSubscription]);
 
-    try {
-      // SIMULATION OF PAYMENT PROCESSING
-      // Since we don't have a backend to create a real checkout session securely,
-      // we are simulating the "Success" webhook event here on the client side.
-      
-      console.log(`Processing payment with Stripe Key: ${STRIPE_KEY}`);
-      
-      // Simulate network delay for payment processing
-      await new Promise(resolve => setTimeout(resolve, 2000));
-
-      // Update Firestore to unlock the app
-      await setDoc(doc(db, 'users', currentUser.uid), {
-        email: currentUser.email,
-        isSubscribed: true,
-        subscriptionDate: new Date().toISOString(),
-        stripeCustomerId: 'cus_simulated_' + Math.random().toString(36).substr(2, 9)
-      }, { merge: true });
-
-      // Refresh context to redirect user
-      await checkSubscription();
-      
-    } catch (error) {
-      console.error("Subscription error:", error);
-      alert("Payment failed. Please try again.");
-    } finally {
-      setProcessing(false);
-    }
+  const handleSubscribe = () => {
+    setLoading(true);
+    // Redirect to Stripe Hosted Checkout
+    window.location.href = STRIPE_PAYMENT_LINK;
   };
+
+  if (activating) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-cream-200">
+        <Card className="flex flex-col items-center gap-4 p-10 animate-fade-in">
+          <div className="w-16 h-16 bg-green-100 text-green-600 rounded-full flex items-center justify-center mb-2">
+            <Loader2 size={32} className="animate-spin" />
+          </div>
+          <h2 className="text-2xl font-bold text-nixtio-black">Activating Account</h2>
+          <p className="text-gray-500">Verifying payment and setting up your workspace...</p>
+        </Card>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen flex items-center justify-center p-4 bg-cream-200">
-      <div className="w-full max-w-4xl grid md:grid-cols-2 gap-0 md:gap-8 items-center">
+      <div className="w-full max-w-4xl grid md:grid-cols-2 gap-8 items-center">
         
         {/* Left Side: Value Prop */}
         <div className="hidden md:flex flex-col gap-6 animate-slide-right p-4">
@@ -107,73 +116,63 @@ export const SubscriptionPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Right Side: Payment Card */}
+        {/* Right Side: Checkout Card */}
         <div className="animate-slide-up w-full max-w-md mx-auto relative">
+           <div className="absolute -inset-1 bg-gradient-to-r from-nixtio-yellow to-orange-300 rounded-[2.2rem] blur opacity-30 animate-pulse"></div>
           
-          <div className="absolute -inset-1 bg-gradient-to-r from-nixtio-yellow to-orange-300 rounded-[2.2rem] blur opacity-30 animate-pulse"></div>
-          
-          <Card className="relative !p-0 overflow-hidden flex flex-col shadow-2xl">
-            {/* Card Header */}
-            <div className="bg-nixtio-black p-8 text-white relative overflow-hidden">
-              <div className="absolute top-0 right-0 w-32 h-32 bg-white/5 rounded-bl-full"></div>
-              <h3 className="text-lg font-medium text-gray-300 mb-2">Monthly Subscription</h3>
-              <div className="flex items-baseline gap-1">
-                <span className="text-5xl font-bold">$10</span>
-                <span className="text-gray-400">/ month</span>
-              </div>
-            </div>
-
-            {/* Card Body */}
-            <div className="p-8 bg-white flex flex-col gap-6">
-              <div className="space-y-4">
-                <div className="flex justify-between items-center text-sm text-gray-600 border-b border-gray-100 pb-3">
-                  <span>Pro License</span>
-                  <span className="font-semibold text-nixtio-black">$10.00</span>
-                </div>
-                <div className="flex justify-between items-center text-sm text-gray-600 border-b border-gray-100 pb-3">
-                  <span>Tax (0%)</span>
-                  <span className="font-semibold text-nixtio-black">$0.00</span>
-                </div>
-                <div className="flex justify-between items-center text-lg font-bold text-nixtio-black">
-                  <span>Total Due</span>
-                  <span>$10.00</span>
-                </div>
+           <Card className="relative !p-0 overflow-hidden flex flex-col shadow-2xl">
+              <div className="bg-nixtio-black p-8 text-white relative overflow-hidden h-40 flex items-center">
+                 <div className="absolute top-0 right-0 w-32 h-32 bg-white/5 rounded-bl-full"></div>
+                 <div>
+                    <h3 className="text-gray-300 font-medium mb-1">Monthly Subscription</h3>
+                    <div className="flex items-baseline gap-1">
+                      <span className="text-5xl font-bold">$10</span>
+                      <span className="text-gray-400">/ month</span>
+                    </div>
+                 </div>
               </div>
 
-              <div className="bg-nixtio-lightGray/50 p-4 rounded-xl flex items-center gap-3 border border-gray-100">
-                <div className="p-2 bg-white rounded-lg shadow-sm">
-                   <ShieldCheck size={20} className="text-green-600" />
-                </div>
-                <div>
-                  <p className="text-xs font-bold text-nixtio-black uppercase">Secure Payment</p>
-                  <p className="text-xs text-gray-500">Encrypted via Stripe SSL</p>
-                </div>
+              <div className="p-8 bg-white flex flex-col gap-6">
+                 <div className="space-y-4">
+                    <div className="flex justify-between items-center text-sm text-gray-600 border-b border-gray-100 pb-3">
+                      <span>Pro License</span>
+                      <span className="font-semibold text-nixtio-black">$10.00</span>
+                    </div>
+                    <div className="flex justify-between items-center text-lg font-bold text-nixtio-black">
+                      <span>Total Due</span>
+                      <span>$10.00</span>
+                    </div>
+                 </div>
+
+                 <div className="bg-blue-50 border border-blue-100 p-4 rounded-xl flex items-start gap-3">
+                    <ShieldCheck size={20} className="text-blue-600 flex-shrink-0 mt-0.5" />
+                    <div className="text-sm text-blue-900">
+                       <p className="font-bold mb-1">Secure Checkout</p>
+                       <p className="opacity-80 leading-relaxed">
+                         You will be redirected to Stripe to complete your purchase securely. We do not store your card details.
+                       </p>
+                    </div>
+                 </div>
+
+                 <Button 
+                   onClick={handleSubscribe}
+                   disabled={loading}
+                   className="w-full h-14 text-lg shadow-lg shadow-nixtio-yellow/20"
+                 >
+                    {loading ? (
+                      <span className="flex items-center gap-2"><Loader2 className="animate-spin" /> Redirecting...</span>
+                    ) : (
+                      <span className="flex items-center gap-2">Proceed to Payment <ArrowRight size={18} /></span>
+                    )}
+                 </Button>
+
+                 <div className="text-center">
+                    <button onClick={() => signOut()} className="text-xs text-gray-400 hover:text-red-500 transition-colors">
+                       Sign out
+                    </button>
+                 </div>
               </div>
-
-              <Button 
-                onClick={handleSubscribe} 
-                disabled={processing}
-                className="w-full h-14 text-lg shadow-lg shadow-nixtio-yellow/20"
-              >
-                {processing ? (
-                   <span className="flex items-center gap-2">
-                     <Loader2 className="animate-spin" /> Processing...
-                   </span>
-                ) : (
-                   <span className="flex items-center gap-2">
-                     Subscribe Now <Zap size={18} className="fill-black" />
-                   </span>
-                )}
-              </Button>
-
-              <button 
-                onClick={() => signOut()}
-                className="text-xs text-center text-gray-400 hover:text-red-500 transition-colors"
-              >
-                Sign out and return later
-              </button>
-            </div>
-          </Card>
+           </Card>
         </div>
 
       </div>

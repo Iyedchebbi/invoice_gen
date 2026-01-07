@@ -27,7 +27,16 @@ export const LoginPage: React.FC = () => {
       const provider = new GoogleAuthProvider();
       await signInWithPopup(auth, provider);
     } catch (err: any) {
-      setError(err.message || 'Failed to sign in with Google');
+      console.error("Google Sign In Error:", err);
+      
+      if (err.code === 'auth/unauthorized-domain') {
+        setError(`Domain not allowed. Add "${window.location.hostname}" to Firebase Console > Authentication > Settings > Authorized Domains.`);
+      } else if (err.code === 'auth/popup-closed-by-user') {
+        setError('Sign in was cancelled.');
+      } else {
+        const msg = err.message || 'Failed to sign in with Google';
+        setError(msg);
+      }
       setLoading(false);
     }
   };
@@ -48,6 +57,7 @@ export const LoginPage: React.FC = () => {
       }
     } catch (err: any) {
       // Clean up firebase error messages
+      console.error("Auth Error:", err);
       const msg = err.code ? err.code.replace('auth/', '').replace(/-/g, ' ') : 'Authentication failed';
       setError(msg.charAt(0).toUpperCase() + msg.slice(1));
       setLoading(false);
@@ -101,9 +111,12 @@ export const LoginPage: React.FC = () => {
               </div>
 
               {error && (
-                <div className="mb-6 p-4 rounded-xl bg-red-50 text-red-600 text-sm flex items-center gap-2 animate-fade-in">
-                  <AlertCircle size={16} />
-                  {error}
+                <div className="mb-6 p-4 rounded-xl bg-red-50 text-red-600 text-sm flex flex-col gap-1 animate-fade-in">
+                  <div className="flex items-center gap-2 font-bold">
+                    <AlertCircle size={16} />
+                    <span>Error</span>
+                  </div>
+                  <span className="break-words">{error}</span>
                 </div>
               )}
 
